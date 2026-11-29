@@ -5,83 +5,113 @@ namespace WAExport;
 public static class ChatParser
 {
     private const char LtrMark = '‎';
-    private const char NnbSp   = ' '; // Narrow No-Break Space used by WhatsApp before AM/PM
+    // Groups: a, sep, b, c, hour, min, sec, ampm, sender, msg
+    private const string DatePat = @"(?<a>\d{1,4})(?<sep>[./-])(?<b>\d{1,2})[./-](?<c>\d{1,4})";
+    private const string TimePat = @"(?<hour>\d{1,2}):(?<min>\d{2})(?::(?<sec>\d{2}))?(?:[ \u202F\u00A0]?(?<ampm>[AaPp])\.?[Mm]\.?)?";
 
-    private record Format(Regex Regex, string[] DateFormats);
+    // iOS: [date[,] time] Sender: message
+    private static readonly Regex IosHeader =
+        new($@"^\u200E?\[{DatePat},? {TimePat}\] (?<sender>.+?): (?<msg>.*)$");
+    // Android: date[,] time - Sender: message   (no "Sender: " → system message)
+    private static readonly Regex AndroidHeader =
+        new($@"^{DatePat},? {TimePat} - (?<sender>.+?)(?:: (?<msg>.*))?$");
 
-    private static readonly Format[] Formats =
-    [
-        // iOS: [DD.MM.YY[,] HH:MM:SS] Sender: message
-        new(new Regex(@"^‎?\[(\d{2}\.\d{2}\.\d{2},? \d{2}:\d{2}:\d{2})\] ([^:]+): (.*)"),
-            ["dd.MM.yy HH:mm:ss", "dd.MM.yy, HH:mm:ss"]),
-        // Turkish/Azerbaijani: [D/M/YYYY HH:MM:SS] Sender: message
-        new(new Regex(@"^‎?\[(\d{1,2}/\d{1,2}/\d{4} \d{2}:\d{2}:\d{2})\] (.+?): (.*)"),
-            ["d/M/yyyy HH:mm:ss"]),
-        // Android US English: M/D/YY, H:MM[NNBSP]AM/PM - Sender: message
-        // Note: WhatsApp uses Narrow No-Break Space (U+202F) before AM/PM
-        new(new Regex(@"^(\d{1,2}/\d{1,2}/\d{2,4}, \d{1,2}:\d{2}[  ][AP]M) - (.+?): (.*)"),
-            ["M/d/yy, h:mm tt"]),
-        // Android Azerbaijani: DD.MM.YY HH:MM - Sender: message  (group 3 optional for system messages)
-        new(new Regex(@"^(\d{2}\.\d{2}\.\d{2} \d{2}:\d{2}) - (.+?)(?:: (.*))?$"),
-            ["dd.MM.yy HH:mm"]),
-    ];
+    private static readonly Regex OmittedMedia = new(
+        @"^(?:<Media omitted>|<Medya dahil edilmedi>|<Без медиафайлов>" +
+        @"|(?:image|video|audio|sticker|GIF|document|Contact card) omitted" +
+        @"|\S+ dahil edilmedi)$",
+        RegexOptions.IgnoreCase);
+
+    private record Header(int A, int B, int C, int ADigits, string Sep,
+                          int Hour, int Minute, int Second, char? AmPm,
+                          string Sender, string? Message);
+
+    private enum DateOrder { Dmy, Mdy, Ymd }
+
+    private static Header? MatchHeader(string line)
+    {
+        var m = IosHeader.Match(line);
+        if (!m.Success) m = AndroidHeader.Match(line);
+        if (!m.Success) return null;
+
+        int Int(string g) => m.Groups[g].Success && int.TryParse(m.Groups[g].Value, out var v) ? v : 0;
+        var ampm = m.Groups["ampm"].Success ? char.ToLowerInvariant(m.Groups["ampm"].Value[0]) : (char?)null;
+        return new Header(
+            Int("a"), Int("b"), Int("c"), m.Groups["a"].Value.Length, m.Groups["sep"].Value,
+            Int("hour"), Int("min"), Int("sec"), ampm,
+            m.Groups["sender"].Value,
+            m.Groups["msg"].Success ? m.Groups["msg"].Value : null);
+    }
+
+    // Decide day/month order once per chat: a single unambiguous date settles it.
+    private static DateOrder DetectOrder(List<Header> headers)
+    {
+        if (headers.Any(h => h.ADigits == 4)) return DateOrder.Ymd;
+        if (headers.Any(h => h.A > 12)) return DateOrder.Dmy;
+        if (headers.Any(h => h.B > 12)) return DateOrder.Mdy;
+        return headers.Any(h => h.Sep == "/" && h.AmPm is not null) ? DateOrder.Mdy : DateOrder.Dmy;
+    }
+
+    private static DateTime? MakeDate(Header h, DateOrder order)
+    {
+        var (day, month, year) = order switch
+        {
+            DateOrder.Dmy => (h.A, h.B, h.C),
+            DateOrder.Mdy => (h.B, h.A, h.C),
+            _             => (h.C, h.B, h.A),
+        };
+        if (year < 100) year += 2000;
+        var hour = h.Hour;
+        if (h.AmPm is { } ap)
+        {
+            if (hour is < 1 or > 12) return null;
+            hour = hour % 12 + (ap == 'p' ? 12 : 0);
+        }
+        if (month is < 1 or > 12 || day < 1 || day > DateTime.DaysInMonth(year, month)
+            || hour > 23 || h.Minute > 59 || h.Second > 59) return null;
+        return new DateTime(year, month, day, hour, h.Minute, h.Second);
+    }
 
     public static ParsedChat Parse(string text, string chatName)
     {
-        var lines = text.Split('\n');
+        var lines = text.Split('\n')
+            .Select(l => l.TrimEnd('\r', '\n'))
+            .Where(l => l.Length > 0)
+            .Select(l => (Text: l, Header: MatchHeader(l)))
+            .ToList();
+
+        var order = DetectOrder(lines.Where(l => l.Header is not null).Select(l => l.Header!).ToList());
+
         var messages = new List<ChatMessage>();
         var seenSenders = new List<string>();
 
         DateTime pendingDate = default;
-        string pendingShender = "";
+        string pendingSender = "";
         List<string>? pendingLines = null;
 
         void Flush()
         {
             if (pendingLines is null) return;
-            var raw = string.Join("\n", pendingLines);
-            var content = ParseContent(raw);
-            if (content is not MessageContent.System)
-            {
-                if (!seenSenders.Contains(pendingShender))
-                    seenSenders.Add(pendingShender);
-            }
-            messages.Add(new ChatMessage(pendingDate, pendingShender, content));
+            var content = ParseContent(string.Join("\n", pendingLines));
+            if (content is not MessageContent.System && !seenSenders.Contains(pendingSender))
+                seenSenders.Add(pendingSender);
+            messages.Add(new ChatMessage(pendingDate, pendingSender, content));
             pendingLines = null;
         }
 
-        foreach (var line in lines)
+        foreach (var (lineText, header) in lines)
         {
-            var trimmed = line.TrimEnd('\r', '\n');
-            if (string.IsNullOrEmpty(trimmed)) continue;
-
-            var matched = false;
-            foreach (var fmt in Formats)
+            if (header is not null && MakeDate(header, order) is { } date)
             {
-                var match = fmt.Regex.Match(trimmed);
-                if (!match.Success) continue;
-
                 Flush();
-                var dateStr = match.Groups[1].Value.Replace(NnbSp, ' ');
-                var isMsg   = match.Groups[3].Success;
-                var sender  = isMsg ? match.Groups[2].Value : "";
-                var msgRaw  = isMsg ? match.Groups[3].Value : LtrMark + match.Groups[2].Value;
-
-                if (DateTime.TryParseExact(dateStr, fmt.DateFormats,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out var date))
-                {
-                    pendingDate    = date;
-                    pendingShender = sender;
-                    pendingLines   = [msgRaw];
-                }
-                matched = true;
-                break;
+                pendingDate   = date;
+                pendingSender = header.Message is null ? "" : header.Sender;
+                pendingLines  = [header.Message ?? LtrMark + header.Sender];
             }
-            if (!matched && pendingLines is not null)
+            else if (pendingLines is not null)
             {
-                var cont = trimmed.TrimStart(LtrMark);
-                pendingLines.Add(cont);
+                // Continuation line of a multi-line message
+                pendingLines.Add(lineText.TrimStart(LtrMark));
             }
         }
         Flush();
@@ -96,6 +126,11 @@ public static class ChatParser
                 return new MessageContent.Media(fn, GetMediaType(fn));
 
         var stripped = raw.TrimStart(LtrMark);
+
+        // Exported "without media": no file to show, render as an empty message
+        if (!stripped.Contains('\n') && OmittedMedia.IsMatch(stripped))
+            return new MessageContent.Text("");
+
         if (raw.StartsWith(LtrMark))
             return new MessageContent.System(stripped);
 
@@ -106,8 +141,8 @@ public static class ChatParser
     {
         var s = line.TrimStart(LtrMark);
 
-        // Android: "filename.ext (file attached)" or "(fayl əlavə olunub)"
-        foreach (var suf in new[] { " (file attached)", " (fayl əlavə olunub)" })
+        // Android: "filename.ext (file attached)" in EN / AZ / TR / RU
+        foreach (var suf in new[] { " (file attached)", " (fayl əlavə olunub)", " (dosya ekli)", " (файл добавлен)" })
         {
             if (s.EndsWith(suf, StringComparison.OrdinalIgnoreCase))
             {

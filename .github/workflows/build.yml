@@ -63,34 +63,6 @@ jobs:
             --packTitle "WA Export" `
             --outputDir releases
 
-      - name: Update the update channel
-        run: |
-          $nupkgs = Get-ChildItem releases -Filter "*.nupkg" | ForEach-Object { $_.FullName }
-          $files = @("releases/RELEASES", "releases/releases.win.json") + $nupkgs
-          # Check if release exists
-          $null = gh release view "update-channel" 2>&1
-          if ($LASTEXITCODE -ne 0) {
-            # First time: create with a backdated tag pointing to first commit so it
-            # appears at the bottom of the GitHub Releases page
-            $firstCommit = git rev-list --max-parents=0 HEAD
-            $env:GIT_COMMITTER_DATE = "2020-01-01T00:00:00"
-            git tag -a update-channel $firstCommit -m "Update Channel"
-            git push origin update-channel
-            gh release create "update-channel" @files `
-              --prerelease `
-              --title "Update Channel" `
-              --notes "Internal update channel. Do not download manually."
-          } else {
-            # Subsequent runs: delete old assets and upload fresh ones
-            $rel = gh api "repos/${{ github.repository }}/releases/tags/update-channel" | ConvertFrom-Json
-            foreach ($asset in $rel.assets) {
-              gh api --method DELETE "repos/${{ github.repository }}/releases/assets/$($asset.id)"
-            }
-            gh release upload "update-channel" @files
-          }
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Create user-facing release
         run: |
           $setup = Get-ChildItem releases -Filter "*Setup*" | Select-Object -First 1
@@ -98,7 +70,8 @@ jobs:
           $nupkgs = Get-ChildItem releases -Filter "*.nupkg" | ForEach-Object { $_.FullName }
           $files = @("releases/waexport_setup.exe", "releases/RELEASES", "releases/releases.win.json") + $nupkgs
           gh release create "${{ steps.ver.outputs.tag }}" @files `
-            --title "${{ steps.ver.outputs.tag }}" `
-            --notes "WA Export ${{ steps.ver.outputs.tag }}"
+            --title "${{ steps.ver.outputs.tag }} (WA Export → Harbor)" `
+            --notes "Final WA Export update: shows a prompt that installs Harbor, the app's new name." `
+            --latest=false
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -23,7 +24,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         ConfigureWindow();
         SubscribeToProcessor();
-        _ = CheckForUpdatesAsync();
+        _ = StartupAsync();
     }
 
     // MARK: - Window setup
@@ -413,6 +414,105 @@ public sealed partial class MainWindow : Window
         }
         catch { }
         return "";
+    }
+
+    // MARK: - Migration to Harbor
+
+    private const string HarborSetupUrl = "https://github.com/azadaydinli/harbor/releases/latest/download/harbor_setup.exe";
+
+    private static string InstalledHarborExe =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Harbor", "current", "Harbor.exe");
+
+    private async Task StartupAsync()
+    {
+        await WhenLoadedAsync();
+        if (!await OfferHarborAsync())
+            await CheckForUpdatesAsync();
+    }
+
+    private Task WhenLoadedAsync()
+    {
+        if (Content is not FrameworkElement root || root.XamlRoot is not null) return Task.CompletedTask;
+        var tcs = new TaskCompletionSource();
+        root.Loaded += (_, _) => tcs.TrySetResult();
+        return tcs.Task;
+    }
+
+    // Returns true when the user chose to move to Harbor.
+    private async Task<bool> OfferHarborAsync()
+    {
+        try
+        {
+            var installed = File.Exists(InstalledHarborExe);
+            var offer = new ContentDialog
+            {
+                Title             = "WA Export artıq Harbor adlanır",
+                Content           = installed
+                    ? "Harbor kompüterinizdə artıq quraşdırılıb. Bundan sonra Harbor-dan istifadə edin.\n\nKöhnə WA Export-u Parametrlər → Proqramlar bölməsindən silə bilərsiniz."
+                    : "Proqramın adı dəyişdi. Yeni versiyalar və yeniləmələr bundan sonra Harbor adı ilə gələcək.\n\nHarbor-u indi quraşdırmaq istəyirsiniz?",
+                PrimaryButtonText = installed ? "Harbor-u aç" : "Harbor-u quraşdır",
+                CloseButtonText   = "Sonra",
+                DefaultButton     = ContentDialogButton.Primary,
+                XamlRoot          = Content.XamlRoot
+            };
+            if (await offer.ShowAsync() != ContentDialogResult.Primary) return false;
+
+            if (installed)
+            {
+                Process.Start(new ProcessStartInfo(InstalledHarborExe) { UseShellExecute = true });
+                Application.Current.Exit();
+                return true;
+            }
+
+            var bar  = new ProgressBar { Minimum = 0, Maximum = 100, Width = 320 };
+            var text = new TextBlock   { Text = "Harbor yüklənir… 0%", Margin = new Thickness(0, 8, 0, 0) };
+            var panel = new StackPanel { Spacing = 4 };
+            panel.Children.Add(bar);
+            panel.Children.Add(text);
+            var progress = new ContentDialog { Title = "Harbor quraşdırılır", Content = panel, XamlRoot = Content.XamlRoot };
+            _ = progress.ShowAsync();
+
+            try
+            {
+                var setup = Path.Combine(Path.GetTempPath(), $"harbor_setup_{Guid.NewGuid():N}.exe");
+                using (var http = new HttpClient())
+                using (var resp = await http.GetAsync(HarborSetupUrl, HttpCompletionOption.ResponseHeadersRead))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    var total = resp.Content.Headers.ContentLength ?? 0;
+                    await using var src = await resp.Content.ReadAsStreamAsync();
+                    await using var dst = File.Create(setup);
+                    var buffer = new byte[81920];
+                    long read = 0;
+                    int n;
+                    while ((n = await src.ReadAsync(buffer)) > 0)
+                    {
+                        await dst.WriteAsync(buffer.AsMemory(0, n));
+                        read += n;
+                        if (total > 0)
+                        {
+                            var pct = (int)(read * 100 / total);
+                            bar.Value = pct;
+                            text.Text = $"Harbor yüklənir… {pct}%";
+                        }
+                    }
+                }
+                progress.Hide();
+                Process.Start(new ProcessStartInfo(setup) { UseShellExecute = true });
+                Application.Current.Exit();
+            }
+            catch (Exception ex)
+            {
+                progress.Hide();
+                await ShowErrorDialogAsync(
+                    $"Harbor yüklənə bilmədi:\n{ex.Message}\n\nHarbor-u bu ünvandan əl ilə yükləyə bilərsiniz:\ngithub.com/azadaydinli/harbor/releases/latest");
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     // MARK: - Auto-update

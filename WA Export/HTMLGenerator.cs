@@ -130,11 +130,12 @@ public static class HTMLGenerator
 
         foreach (var msg in chat.Messages)
         {
-            if (msg.Content is MessageContent.Text { Value: "" }) continue;
-
             string contentHtml;
             switch (msg.Content)
             {
+                case MessageContent.Text t when string.IsNullOrWhiteSpace(t.Value):
+                    contentHtml = "<div class=\"text empty-note\">Məzmun ixrac edilməyib</div>";
+                    break;
                 case MessageContent.Text t:
                     contentHtml = $"<div class=\"text\">{H(t.Value).Replace("\n", "<br>")}</div>";
                     break;
@@ -211,6 +212,7 @@ public static class HTMLGenerator
             .in  .bubble { background: #fff; }
             .out .bubble { background: #d9fdd3; }
             .text { line-height: 1.45; white-space: pre-wrap; }
+            .empty-note { color: #8696a0; font-style: italic; font-size: 13px; }
             .time { font-size: 11px; color: #8696a0; text-align: right; margin-top: 3px; }
             .media-img { display: block; width: 240px; height: auto; border-radius: 6px; cursor: pointer; margin-bottom: 2px; }
             audio { display: block; margin: 4px 0; width: 360px; }

@@ -1,8 +1,8 @@
 <Window
-    x:Class="WAExport.MainWindow"
+    x:Class="Harbor.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="WA Export">
+    Title="Harbor">
 
     <Grid RowSpacing="0">
         <Grid.RowDefinitions>

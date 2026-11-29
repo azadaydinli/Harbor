@@ -39,11 +39,11 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Restore dependencies
-        run: dotnet restore "WA Export/WA Export.csproj"
+        run: dotnet restore "Harbor/Harbor.csproj"
 
       - name: Publish
         run: |
-          dotnet publish "WA Export/WA Export.csproj" `
+          dotnet publish "Harbor/Harbor.csproj" `
             -c Release `
             -r win-x64 `
             --self-contained true `
@@ -56,49 +56,34 @@ jobs:
       - name: Package with Velopack
         run: |
           vpk pack `
-            --packId "WAExport" `
+            --packId "Harbor" `
             --packVersion "${{ steps.ver.outputs.version }}" `
             --packDir publish `
-            --mainExe "WA Export.exe" `
-            --packTitle "WA Export" `
+            --mainExe "Harbor.exe" `
+            --packTitle "Harbor" `
+            --icon "Harbor/app.ico" `
+            --channel harbor `
             --outputDir releases
 
-      - name: Update the update channel
-        run: |
-          $nupkgs = Get-ChildItem releases -Filter "*.nupkg" | ForEach-Object { $_.FullName }
-          $files = @("releases/RELEASES", "releases/releases.win.json") + $nupkgs
-          # Check if release exists
-          $null = gh release view "update-channel" 2>&1
-          if ($LASTEXITCODE -ne 0) {
-            # First time: create with a backdated tag pointing to first commit so it
-            # appears at the bottom of the GitHub Releases page
-            $firstCommit = git rev-list --max-parents=0 HEAD
-            $env:GIT_COMMITTER_DATE = "2020-01-01T00:00:00"
-            git tag -a update-channel $firstCommit -m "Update Channel"
-            git push origin update-channel
-            gh release create "update-channel" @files `
-              --prerelease `
-              --title "Update Channel" `
-              --notes "Internal update channel. Do not download manually."
-          } else {
-            # Subsequent runs: delete old assets and upload fresh ones
-            $rel = gh api "repos/${{ github.repository }}/releases/tags/update-channel" | ConvertFrom-Json
-            foreach ($asset in $rel.assets) {
-              gh api --method DELETE "repos/${{ github.repository }}/releases/assets/$($asset.id)"
-            }
-            gh release upload "update-channel" @files
-          }
+      # Old WA Export installs update on the "win" channel and only scan the newest
+      # 10 releases, so every Harbor release re-publishes the WA Export -> Harbor bridge build.
+      - name: Fetch WA Export bridge release
+        run: gh release download v1.2.5 --pattern "releases.win.json" --pattern "WAExport-*-full.nupkg" --dir legacy
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Create user-facing release
+      - name: Create release
         run: |
-          $setup = Get-ChildItem releases -Filter "*Setup*" | Select-Object -First 1
-          Copy-Item $setup.FullName "releases/waexport_setup.exe"
-          $nupkgs = Get-ChildItem releases -Filter "*.nupkg" | ForEach-Object { $_.FullName }
-          $files = @("releases/waexport_setup.exe", "releases/RELEASES", "releases/releases.win.json") + $nupkgs
+          $setup = Get-ChildItem releases -Filter "*Setup*.exe" | Select-Object -First 1
+          Copy-Item $setup.FullName "releases/harbor_setup.exe"
+          $files = @("releases/harbor_setup.exe") `
+            + (Get-ChildItem releases -Filter "releases.*.json" | ForEach-Object { $_.FullName }) `
+            + (Get-ChildItem releases -Filter "RELEASES*" | ForEach-Object { $_.FullName }) `
+            + (Get-ChildItem releases -Filter "*.nupkg" | ForEach-Object { $_.FullName }) `
+            + (Get-ChildItem legacy | ForEach-Object { $_.FullName })
+          $files | ForEach-Object { Write-Host "asset: $_" }
           gh release create "${{ steps.ver.outputs.tag }}" @files `
-            --title "${{ steps.ver.outputs.tag }}" `
-            --notes "WA Export ${{ steps.ver.outputs.tag }}"
+            --title "Harbor ${{ steps.ver.outputs.tag }}" `
+            --notes "Harbor ${{ steps.ver.outputs.tag }}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

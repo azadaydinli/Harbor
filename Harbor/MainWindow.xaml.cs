@@ -10,7 +10,7 @@ using Windows.Storage.Pickers;
 using Windows.UI;
 using WinRT.Interop;
 
-namespace WAExport;
+namespace Harbor;
 
 public sealed partial class MainWindow : Window
 {
@@ -36,7 +36,7 @@ public sealed partial class MainWindow : Window
 
         var scale = Content.XamlRoot?.RasterizationScale ?? 1.0;
         appWindow.Resize(new SizeInt32((int)(560 * scale), (int)(600 * scale)));
-        appWindow.Title = "WA Export";
+        appWindow.Title = "Harbor";
         appWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "app.ico"));
         VersionText.Text = GetAppVersion();
     }
@@ -225,7 +225,7 @@ public sealed partial class MainWindow : Window
 
             // Copy to local temp to handle cloud-only files (OneDrive, SharePoint, etc.)
             // where file.Path exists on disk as a placeholder but has no real content.
-            var tmpZip = Path.Combine(Path.GetTempPath(), $"WAExport_in_{Guid.NewGuid():N}.zip");
+            var tmpZip = Path.Combine(Path.GetTempPath(), $"Harbor_in_{Guid.NewGuid():N}.zip");
             using (var src = (await file.OpenReadAsync()).AsStreamForRead())
             using (var dst = File.Create(tmpZip))
                 await src.CopyToAsync(dst);
@@ -279,7 +279,7 @@ public sealed partial class MainWindow : Window
         var folder = await picker.PickSingleFolderAsync();
         if (folder is null) return;
 
-        var outputDir = Path.Combine(folder.Path, $"WA Export - {_proc.ParsedChat.ChatName}");
+        var outputDir = Path.Combine(folder.Path, $"Harbor - {_proc.ParsedChat.ChatName}");
         await _proc.ExportToFolderAsync(outputDir);
 
         if (_proc.ErrorMessage is not null) return;
@@ -421,8 +421,10 @@ public sealed partial class MainWindow : Window
     {
         try
         {
+            // Own channel: legacy WA Export builds (WAExport package) share this repo on the "win" channel.
             _updateManager = new UpdateManager(
-                new GithubSource("https://github.com/azadaydinli/wa-export", null, false));
+                new GithubSource("https://github.com/azadaydinli/harbor", null, false),
+                new UpdateOptions { ExplicitChannel = "harbor" });
             var update = await _updateManager.CheckForUpdatesAsync();
             if (update is null) return;
 

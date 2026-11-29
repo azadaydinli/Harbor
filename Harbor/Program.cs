@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml;
 using Velopack;
 using WinRT;
 
-namespace WAExport;
+namespace Harbor;
 
 class Program
 {

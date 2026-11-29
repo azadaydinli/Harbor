@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 
-namespace WAExport;
+namespace Harbor;
 
 public static class HTMLGenerator
 {

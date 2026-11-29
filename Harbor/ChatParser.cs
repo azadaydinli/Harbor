@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace WAExport;
+namespace Harbor;
 
 public static class ChatParser
 {

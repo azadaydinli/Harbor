@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace WAExport;
+namespace Harbor;
 
 public class ChatProcessor : INotifyPropertyChanged
 {
@@ -125,7 +125,7 @@ public class ChatProcessor : INotifyPropertyChanged
 
         try
         {
-            var tempDir = Path.Combine(Path.GetTempPath(), $"WAExport_{Guid.NewGuid():N}");
+            var tempDir = Path.Combine(Path.GetTempPath(), $"Harbor_{Guid.NewGuid():N}");
             Directory.CreateDirectory(tempDir);
 
             var prog = progress ?? new Progress<double>(v => Progress = v);

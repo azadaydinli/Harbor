@@ -1,8 +1,8 @@
-<h1 align="center">WA Export</h1>
+<h1 align="center">Harbor</h1>
 
 <p align="center">
-  <a href="https://github.com/azadaydinli/wa-export/releases"><img src="https://img.shields.io/github/downloads/azadaydinli/wa-export/total?style=flat&label=downloads&color=brightgreen" alt="Downloads"/></a>
-  <a href="https://github.com/azadaydinli/wa-export/releases/latest"><img src="https://img.shields.io/github/downloads/azadaydinli/wa-export/latest/total?style=flat&label=downloads%2Flatest&color=brightgreen" alt="Latest"/></a>
+  <a href="https://github.com/azadaydinli/harbor/releases"><img src="https://img.shields.io/github/downloads/azadaydinli/harbor/total?style=flat&label=downloads&color=brightgreen" alt="Downloads"/></a>
+  <a href="https://github.com/azadaydinli/harbor/releases/latest"><img src="https://img.shields.io/github/downloads/azadaydinli/harbor/latest/total?style=flat&label=downloads%2Flatest&color=brightgreen" alt="Latest"/></a>
   <a href="https://ko-fi.com/azadaydinli"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?style=flat&logo=ko-fi&logoColor=white" alt="Ko-fi"/></a>
 </p>
 
@@ -24,14 +24,14 @@ A Windows desktop app that converts WhatsApp exported ZIP files into a clean, re
 
 ## Installation
 
-1. Download `waexport_setup.exe` from the [latest release](https://github.com/azadaydinli/wa-export/releases/latest)
+1. Download `harbor_setup.exe` from the [latest release](https://github.com/azadaydinli/harbor/releases/latest)
 2. Run the installer
 
 ## Usage
 
 1. In WhatsApp, open a chat → **⋯** → **Export Chat**
 2. Save the ZIP file
-3. Open WA Export and click **SELECT FILE**
+3. Open Harbor and click **SELECT FILE**
 4. Adjust display names if needed
 5. Click **PREVIEW** to review
 6. Click **EXPORT** to save as a folder

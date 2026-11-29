@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace WAExport;
+namespace Harbor;
 
 public record ChatMessage(DateTime Date, string Sender, MessageContent Content);
 

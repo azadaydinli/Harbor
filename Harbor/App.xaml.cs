@@ -1,6 +1,6 @@
 using Microsoft.UI.Xaml;
 
-namespace WAExport;
+namespace Harbor;
 
 public partial class App : Application
 {

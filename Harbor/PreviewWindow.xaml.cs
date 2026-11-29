@@ -6,7 +6,7 @@ using Microsoft.Web.WebView2.Core;
 using Windows.Graphics;
 using WinRT.Interop;
 
-namespace WAExport;
+namespace Harbor;
 
 public sealed partial class PreviewWindow : Window
 {
@@ -37,10 +37,10 @@ public sealed partial class PreviewWindow : Window
         {
             await WebView.EnsureCoreWebView2Async();
             WebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                "waexport.local",
+                "harbor.local",
                 Path.GetDirectoryName(_htmlPath)!,
                 CoreWebView2HostResourceAccessKind.Allow);
-            WebView.CoreWebView2.Navigate($"https://waexport.local/{Path.GetFileName(_htmlPath)}");
+            WebView.CoreWebView2.Navigate($"https://harbor.local/{Path.GetFileName(_htmlPath)}");
 
             WebView.CoreWebView2.NewWindowRequested += (sender, e) =>
             {

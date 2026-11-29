@@ -78,7 +78,7 @@ jobs:
           Copy-Item $setup.FullName "releases/harbor_setup.exe"
           $files = @("releases/harbor_setup.exe") `
             + (Get-ChildItem releases -Filter "releases.*.json" | ForEach-Object { $_.FullName }) `
-            + (Get-ChildItem releases -Filter "RELEASES*" | ForEach-Object { $_.FullName }) `
+            + (Get-ChildItem releases -Filter "RELEASES-*" | ForEach-Object { $_.FullName }) `
             + (Get-ChildItem releases -Filter "*.nupkg" | ForEach-Object { $_.FullName }) `
             + (Get-ChildItem legacy | ForEach-Object { $_.FullName })
           $files | ForEach-Object { Write-Host "asset: $_" }

@@ -83,7 +83,7 @@ jobs:
             + (Get-ChildItem legacy | ForEach-Object { $_.FullName })
           $files | ForEach-Object { Write-Host "asset: $_" }
           gh release create "${{ steps.ver.outputs.tag }}" @files `
-            --title "Harbor ${{ steps.ver.outputs.tag }}" `
+            --title "${{ steps.ver.outputs.tag }}" `
             --notes "Harbor ${{ steps.ver.outputs.tag }}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

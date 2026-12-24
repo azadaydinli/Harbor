@@ -16,11 +16,12 @@ public static class ChatParser
     private static readonly Regex AndroidHeader =
         new($@"^{DatePat},? {TimePat} - (?<sender>.+?)(?:: (?<msg>.*))?$");
 
+    private static readonly Regex OmittedPlaceholder = new(
+        "^(?:<Media omitted>|<Medya dahil edilmedi>|<Без медиафайлов>)$", RegexOptions.IgnoreCase);
+
+    // iOS only, always behind an LTR mark; without it the same words are a normal message
     private static readonly Regex OmittedMedia = new(
-        @"^(?:<Media omitted>|<Medya dahil edilmedi>|<Без медиафайлов>" +
-        @"|(?:image|video|audio|sticker|GIF|document|Contact card) omitted" +
-        @"|\S+ dahil edilmedi)$",
-        RegexOptions.IgnoreCase);
+        @"^\S+(?: \S+)? (?:omitted|dahil edilmedi|отсутствует|опущен[аоы]?)$", RegexOptions.IgnoreCase);
 
     private record Header(int A, int B, int C, int ADigits, string Sep,
                           int Hour, int Minute, int Second, char? AmPm,
@@ -128,11 +129,16 @@ public static class ChatParser
         var stripped = raw.TrimStart(LtrMark);
 
         // Exported "without media": no file to show, render as an empty message
-        if (!stripped.Contains('\n') && OmittedMedia.IsMatch(stripped))
+        var startsWithLtr = raw.StartsWith(LtrMark);
+        if (OmittedPlaceholder.IsMatch(stripped) || (startsWithLtr && OmittedMedia.IsMatch(stripped)))
             return new MessageContent.Text("");
 
-        if (raw.StartsWith(LtrMark))
+        if (startsWithLtr)
+        {
+            // Shared location: "Konum: https://maps.google.com/?q=…"
+            if (stripped.Contains("https://maps.google.com/?q=")) return new MessageContent.Text(stripped);
             return new MessageContent.System(stripped);
+        }
 
         return new MessageContent.Text(raw);
     }
@@ -158,10 +164,11 @@ public static class ChatParser
         var inner = s[(openIdx + 1)..closeIdx].Trim();
 
         string filename;
-        if (inner.StartsWith("attached: ", StringComparison.OrdinalIgnoreCase))
+        var label = Regex.Match(inner, "^[^:.]+: ");
+        if (label.Success)
         {
-            // Android format: <attached: filename.ext>
-            filename = inner["attached: ".Length..].Trim();
+            // iOS, label first in any language: <attached: filename.ext>, <прикреплено: filename.ext>
+            filename = inner[label.Length..].Trim();
         }
         else
         {

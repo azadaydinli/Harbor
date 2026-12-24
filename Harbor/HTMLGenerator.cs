@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Harbor;
 
@@ -145,6 +146,8 @@ public static class HTMLGenerator
                 case MessageContent.System s:
                     if (ParseCall(s.Value) is { } call)
                         contentHtml = CallBubbleHtml(call);
+                    else if (DeletedNotice.IsMatch(s.Value))
+                        contentHtml = "<div class=\"text empty-note\">Bu mesaj silinib</div>";
                     else
                         continue;
                     break;
@@ -397,9 +400,12 @@ public static class HTMLGenerator
 
     // MARK: - Call events
 
-    private record CallInfo(bool IsVideo, bool IsMissed, string? Duration)
+    private static readonly Regex DeletedNotice = new(
+        @"^(?:Bu mesaj silindi|Bu mesajı sildiniz|Данное сообщение удалено|Вы удалили данное сообщение|This message was deleted|You deleted this message)\.?$");
+
+    private record CallInfo(bool IsVideo, bool IsMissed, bool IsGroup, string? Detail)
     {
-        public string Label => (IsMissed, IsVideo) switch
+        public string Label => IsGroup ? (IsMissed ? "Cavabsız qrup zəngi" : "Qrup zəngi") : (IsMissed, IsVideo) switch
         {
             (true,  true)  => "Cavabsız görüntülü zəng",
             (true,  false) => "Cavabsız səsli zəng",
@@ -416,51 +422,44 @@ public static class HTMLGenerator
                    || lower.Contains("аудио") || lower.Contains("дозвониться") || lower.Contains("call failed");
         var isMissed = lower.Contains("cevapsız") || lower.Contains("cavabsız") || lower.Contains("missed")
                     || lower.Contains("cevaplanmadı") || lower.Contains("cevaplanmadi")
-                    || lower.Contains("пропущен") || lower.Contains("нет ответа") || lower.Contains("call failed");
+                    || lower.Contains("пропущен") || lower.Contains("нет ответа") || lower.Contains("call failed")
+                    || lower.Contains("unanswered") || lower.Contains("no answer") || lower.Contains("не удалось");
         var isCallKw = lower.Contains("arama") || lower.Contains("zəng") || lower.Contains("zang")
                     || lower.Contains("call")   || lower.Contains("вызов") || lower.Contains("звонок");
 
-        if (!(isVideo || isVoice) || !(isCallKw || isMissed)) return null;
+        var isGroup = isCallKw && Regex.IsMatch(lower, @"^(?:\S+ )?(?:grup|qrup|group|групповой) ");
+        if (!isGroup && (!(isVideo || isVoice) || !(isCallKw || isMissed))) return null;
 
-        string? duration = null;
-        // Try HH:MM:SS / MM:SS format first
-        var colonMatch = System.Text.RegularExpressions.Regex.Match(text, @"\d+:\d{2}(?::\d{2})?");
-        if (colonMatch.Success)
-        {
-            duration = FormatDuration(colonMatch.Value);
-        }
-        else
-        {
-            // Turkish/Azerbaijani: "4 dk.", "2 dk. 30 sn.", "55 sn."
-            var dkMatch = System.Text.RegularExpressions.Regex.Match(text,
-                @"(\d+)\s*dk\.?(?:\s*(\d+)\s*sn\.?)?|(\d+)\s*sn\.?",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (dkMatch.Success)
-            {
-                if (dkMatch.Groups[3].Success) // only seconds
-                    duration = BuildDur(0, 0, int.Parse(dkMatch.Groups[3].Value));
-                else
-                    duration = BuildDur(0, int.Parse(dkMatch.Groups[1].Value),
-                                           dkMatch.Groups[2].Success ? int.Parse(dkMatch.Groups[2].Value) : 0);
-            }
-        }
-
-        return new CallInfo(isVideo, isMissed, duration);
+        var detail = ParseDuration(text);
+        if (isGroup && detail is null && Regex.Match(text, @"\d+") is { Success: true } invited)
+            detail = $"{invited.Value} nəfər dəvət olunub";
+        return new CallInfo(isVideo, isMissed, isGroup, detail);
     }
 
-    private static string FormatDuration(string raw)
+    // "12:34", "1:02:03" or units: "2 dk. 30 sn.", "4 мин.", "1 час", "30 saniyə"
+    private static string? ParseDuration(string text)
     {
-        if (raw.Contains(':'))
+        var colon = Regex.Match(text, @"\d+:\d{2}(?::\d{2})?");
+        if (colon.Success)
         {
-            var parts = raw.Split(':').Select(p => int.TryParse(p.Trim(), out var n) ? n : 0).ToArray();
-            return parts.Length switch
-            {
-                3 => BuildDur(parts[0], parts[1], parts[2]),
-                2 => BuildDur(0, parts[0], parts[1]),
-                _ => raw
-            };
+            var n = colon.Value.Split(':').Select(int.Parse).ToArray();
+            return n.Length == 3 ? BuildDur(n[0], n[1], n[2]) : BuildDur(0, n[0], n[1]);
         }
-        return raw;
+        int h = 0, m = 0, s = 0;
+        var found = false;
+        foreach (Match match in Regex.Matches(text.ToLowerInvariant(), @"(\d+)\s*(\p{L}+)"))
+        {
+            if (!int.TryParse(match.Groups[1].Value, out var n)) continue;
+            var unit = match.Groups[2].Value;
+            bool Is(params string[] prefixes) => prefixes.Any(p => unit.StartsWith(p, StringComparison.Ordinal));
+            // "san…" (seconds) must be tested before "sa…" (hours)
+            if (Is("san", "sn", "sec", "сек")) s = n;
+            else if (Is("dk", "dəq", "dak", "min", "мин")) m = n;
+            else if (Is("sa", "h", "ч")) h = n;
+            else continue;
+            found = true;
+        }
+        return found ? BuildDur(h, m, s) : null;
     }
 
     private static string BuildDur(int h, int m, int s)
@@ -479,7 +478,7 @@ public static class HTMLGenerator
 
         var icon      = info.IsVideo ? videoSvg : phoneSvg;
         var iconClass = info.IsMissed ? "call-icon missed" : "call-icon";
-        var sub       = info.Duration is not null ? $"<div class=\"call-sub\">{H(info.Duration)}</div>" : "";
+        var sub       = info.Detail is not null ? $"<div class=\"call-sub\">{H(info.Detail)}</div>" : "";
 
         return $"""
             <div class="call-card">

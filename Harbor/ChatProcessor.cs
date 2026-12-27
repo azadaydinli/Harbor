@@ -109,27 +109,27 @@ public class ChatProcessor : INotifyPropertyChanged
             var start = _customStartDate.Date;
             var end   = _customEndDate.Date.AddDays(1).AddSeconds(-1);
             var msgs  = _parsedChat.Messages.Where(m => m.Date >= start && m.Date <= end).ToList();
-            return new ParsedChat(msgs, _parsedChat.Senders, _parsedChat.ChatName);
+            return new ParsedChat(msgs, _parsedChat.Senders, _parsedChat.ChatName, _parsedChat.IsGroup);
         }
     }
 
     // MARK: - Import
 
-    public async Task ImportZipAsync(string zipPath, IProgress<double>? progress = null)
+    /// `fileName` is the ZIP's original name: the chat's name comes from it.
+    public async Task ImportZipAsync(string zipPath, string fileName)
     {
-        IsProcessing = true;
         Progress     = 0;
         ErrorMessage = null;
         PreviewHtmlPath = null;
         Status = "ZIP açılır…";
+        IsProcessing = true;
 
         try
         {
             var tempDir = Path.Combine(Path.GetTempPath(), $"Harbor_{Guid.NewGuid():N}");
             Directory.CreateDirectory(tempDir);
 
-            var prog = progress ?? new Progress<double>(v => Progress = v);
-            await ZipHandler.ExtractAsync(zipPath, tempDir, prog);
+            await ZipHandler.ExtractAsync(zipPath, tempDir, new Progress<double>(v => Progress = v));
             Progress = 1;
 
             var chatFile =
@@ -140,11 +140,12 @@ public class ChatProcessor : INotifyPropertyChanged
 
             Status = "Mesajlar oxunur…";
             var text     = File.ReadAllText(chatFile, System.Text.Encoding.UTF8);
-            var (name, isBiz) = DeriveChatDetails(zipPath);
+            var (name, isBiz) = DeriveChatDetails(fileName);
             IsWhatsAppBusiness = isBiz;
             var chat = ChatParser.Parse(text, name);
 
-            _extractedDir = tempDir;
+            ReplaceMedia(tempDir);
+            MyPhone = OtherPhone = "";
             ParsedChat    = chat;
 
             if (chat.IsGroup)
@@ -179,30 +180,81 @@ public class ChatProcessor : INotifyPropertyChanged
                 MyDisplayName = MySenderRaw;
             }
 
-            // Init date range
-            var dates = chat.Messages
-                .Where(m => m.Content is not MessageContent.System)
-                .Select(m => m.Date).ToList();
-
-            _suppressRegen = true;
-            UseCustomDateRange = false;
-            CustomStartDate = dates.Count > 0 ? dates.Min() : DateTime.Today;
-            CustomEndDate   = dates.Count > 0 ? dates.Max() : DateTime.Today;
-            _suppressRegen = false;
-
-            GeneratePreviewHtml(chat, tempDir);
-
-            var msgCount   = chat.Messages.Count(m => m.Content is not MessageContent.System);
-            var mediaCount = chat.Messages.Count(m => m.Content is MessageContent.Media);
-            Status = $"{msgCount} mesaj, {mediaCount} media faylı tapıldı.";
+            FinishLoading();
         }
-        catch (Exception ex)
-        {
-            ErrorMessage = ex.Message;
-            Status = $"Xəta: {ex.Message}";
-        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
 
         IsProcessing = false;
+    }
+
+    /// Opens one chat from an iPhone backup.
+    public async Task OpenAsync(BackupChat chat, WhatsAppStore store, string ownerName, string ownerPhone)
+    {
+        if (IsProcessing) return;
+        Progress     = 0;
+        ErrorMessage = null;
+        PreviewHtmlPath = null;
+        Status = "Söhbət oxunur…";
+        IsProcessing = true;
+        try
+        {
+            var dir = Path.Combine(Path.GetTempPath(), $"Harbor_{Guid.NewGuid():N}");
+            var loaded = await Task.Run(() =>
+            {
+                Directory.CreateDirectory(dir);
+                var loaded = store.Load(chat);
+                store.WriteMedia(loaded, dir);
+                return loaded;
+            });
+            ReplaceMedia(dir);
+            IsWhatsAppBusiness = store.Kind == WhatsAppKind.Business;
+            MySenderRaw  = WhatsAppStore.Me;
+            Participants = new ObservableCollection<ParticipantInfo>(loaded.Participants.Select(p => p.SenderRaw == WhatsAppStore.Me
+                ? new ParticipantInfo { SenderRaw = p.SenderRaw, DisplayName = ownerName, Phone = ownerPhone }
+                : new ParticipantInfo { SenderRaw = p.SenderRaw, DisplayName = p.DisplayName, Phone = PhoneBox.Format(p.Phone) }));
+            MyDisplayName    = chat.IsGroup ? "" : ownerName;
+            MyPhone          = chat.IsGroup ? "" : ownerPhone;
+            OtherDisplayName = chat.IsGroup ? "" : chat.Title;
+            OtherPhone       = chat.IsGroup ? "" : PhoneBox.Format(chat.Phone);
+            ParsedChat       = loaded.Chat;
+            FinishLoading();
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+
+        IsProcessing = false;
+    }
+
+    private void FinishLoading()
+    {
+        _suppressRegen = true;
+        UseCustomDateRange = false;
+        CustomStartDate = ChatDateRange?.Min ?? DateTime.Today;
+        CustomEndDate   = ChatDateRange?.Max ?? DateTime.Today;
+        _suppressRegen = false;
+    }
+
+    /// The folder holds a copy of the open chat's media; the previous chat's copy is removed.
+    private void ReplaceMedia(string? dir)
+    {
+        var old = _extractedDir;
+        _extractedDir = dir;
+        if (old is not null && Directory.Exists(old))
+            try { Directory.Delete(old, true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }      // still open in a preview
+    }
+
+    public void Close() => ReplaceMedia(null);
+
+    /// Copies of private chats that a previous run could not remove.
+    public static void RemoveLeftovers()
+    {
+        foreach (var path in Directory.GetFileSystemEntries(Path.GetTempPath(), "Harbor_*"))
+        {
+            var name = Path.GetFileNameWithoutExtension(path)["Harbor_".Length..];
+            if (!Guid.TryParse(name.Replace("in_", ""), out _)) continue;
+            try { if (Directory.Exists(path)) Directory.Delete(path, true); else File.Delete(path); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     public IEnumerable<(string SenderRaw, string DisplayName, string Phone)> ResolvedGroupParticipants =>
@@ -253,9 +305,9 @@ public class ChatProcessor : INotifyPropertyChanged
     {
         if (FilteredChat is not { } chat || _extractedDir is null) return;
 
-        IsProcessing = true;
         ErrorMessage = null;
         Status = "HTML yaradılır…";
+        IsProcessing = true;
 
         try
         {
@@ -289,15 +341,9 @@ public class ChatProcessor : INotifyPropertyChanged
 
                 if (copied == 0)
                     Directory.Delete(mediaDir);
-
-                Status = $"✓ Export tamamlandı! {copied} media faylı əlavə edildi.";
             });
         }
-        catch (Exception ex)
-        {
-            ErrorMessage = ex.Message;
-            Status = $"Xəta: {ex.Message}";
-        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
 
         IsProcessing = false;
     }

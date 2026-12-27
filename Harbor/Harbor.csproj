@@ -20,6 +20,8 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.7.250401000" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3179.45" />
     <PackageReference Include="Velopack" Version="0.0.878" />
+    <PackageReference Include="plist-cil" Version="2.3.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
   </ItemGroup>
 
   <ItemGroup>

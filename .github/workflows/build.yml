@@ -50,6 +50,30 @@ jobs:
             -o publish `
             -p:Version="${{ steps.ver.outputs.version }}"
 
+      # A crash on launch must stop the release before anyone's auto-update sees it.
+      - name: Check that the app starts
+        run: |
+          $app = Start-Process publish/Harbor.exe -PassThru
+          Start-Sleep -Seconds 20
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$PWD/screenshot.png")
+          if ($app.HasExited) {
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2 } -MaxEvents 5 -ErrorAction SilentlyContinue |
+              Format-List ProviderName, Message | Out-String -Width 300 | Write-Host
+            throw "Harbor exited on launch with code $($app.ExitCode)"
+          }
+          Stop-Process $app
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: screenshot.png
+          if-no-files-found: ignore
+
       - name: Install vpk
         run: dotnet tool install -g vpk
 

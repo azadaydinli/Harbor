@@ -143,6 +143,13 @@ public static class HTMLGenerator
                 case MessageContent.Media m:
                     contentHtml = MediaHtml(m.Filename, m.Type, mediaBasePath, mediaDir);
                     break;
+                case MessageContent.Note n:
+                    contentHtml = $"<div class=\"text empty-note\">{H(n.Value)}</div>";
+                    break;
+                case MessageContent.Call c:
+                    contentHtml = CallBubbleHtml(new CallInfo(c.IsVideo, c.IsMissed, false,
+                        c.Seconds > 0 ? BuildDur(c.Seconds / 3600, c.Seconds / 60 % 60, c.Seconds % 60) : null));
+                    break;
                 case MessageContent.System s:
                     if (ParseCall(s.Value) is { } call)
                         contentHtml = CallBubbleHtml(call);

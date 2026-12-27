@@ -183,7 +183,7 @@ public static class ChatParser
         return filename;
     }
 
-    private static MediaType GetMediaType(string filename)
+    public static MediaType GetMediaType(string filename)
     {
         var ext = Path.GetExtension(filename).ToLowerInvariant().TrimStart('.');
         return ext switch

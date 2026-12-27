@@ -57,10 +57,12 @@ public sealed class MainWindow : Window
         {
             var scale = root.XamlRoot.RasterizationScale;
             var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-            AppWindow.Resize(new SizeInt32(Math.Min((int)(1080 * scale), area.Width), Math.Min((int)(700 * scale), area.Height)));
+            var (width, height) = (Math.Min((int)(1080 * scale), area.Width), Math.Min((int)(700 * scale), area.Height));
+            AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
             _ = CheckForUpdatesAsync();
         };
         Content = root;
+        Ui.MatchTitleBar(this, root);
         _navigation.SelectedItem = transferItem;
         Closed += (_, _) => { _transfer.Close(); _composer.Processor.Close(); };
     }

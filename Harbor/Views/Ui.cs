@@ -1,6 +1,8 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using WinRT.Interop;
 
 namespace Harbor;
 
@@ -88,6 +90,23 @@ internal static class Ui
     }
 
     public static StackPanel ComingSoon(string glyph, string description) => Status(glyph, "HAZIRLANIR", description);
+
+    /// Without this the title bar stays white while the app is dark.
+    public static void MatchTitleBar(Window window, FrameworkElement root)
+    {
+        const int useImmersiveDarkMode = 20;
+        void Apply()
+        {
+            var dark = root.ActualTheme == ElementTheme.Dark ? 1 : 0;
+            _ = DwmSetWindowAttribute(WindowNative.GetWindowHandle(window), useImmersiveDarkMode, ref dark, sizeof(int));
+        }
+        root.ActualThemeChanged += (_, _) => Apply();
+        root.Loaded += (_, _) => Apply();
+        Apply();
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
     public static ScrollViewer Page(StackPanel content)
     {

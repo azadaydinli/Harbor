@@ -12,8 +12,8 @@ public sealed class HarborException(HarborError error, string detail = "") : Exc
 
     private static string Describe(HarborError error, string detail) => error switch
     {
-        HarborError.AppleServiceMissing => "iPhone-u tanımaq üçün Apple Devices proqramı lazımdır. Microsoft Store-dan quraşdırıb bir dəfə açın.",
-        HarborError.NotTrusted => "iPhone bu kompüterə etibar etmir. Kilidini açın, \"Etibar et\" seçin və yenidən cəhd edin. Sual çıxmırsa, Apple Devices proqramını bir dəfə açın.",
+        HarborError.AppleServiceMissing => "iPhone-u tanımaq üçün Apple Devices və ya iTunes proqramı lazımdır. Quraşdırıb bir dəfə açın.",
+        HarborError.NotTrusted => "iPhone bu kompüterə etibar etmir. Kilidini açın, \"Etibar et\" seçin və yenidən cəhd edin. Sual çıxmırsa, Apple Devices və ya iTunes proqramını bir dəfə açın.",
         HarborError.DeviceLocked => "iPhone kilidlidir. Kilidini açın, kodu daxil edin və yenidən cəhd edin.",
         HarborError.Disconnected => "iPhone ilə əlaqə kəsildi. Kabeli yoxlayıb yenidən cəhd edin.",
         HarborError.Cancelled => "Əməliyyat dayandırıldı.",

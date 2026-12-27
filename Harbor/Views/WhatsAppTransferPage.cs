@@ -120,10 +120,9 @@ public sealed class WhatsAppTransferPage : UserControl
         _deviceCards.Children.Clear();
         if (serviceMissing)
         {
-            _deviceCards.Children.Add(Ui.SettingsCard("\uE7BA", "Apple Devices lazımdır",
-                "iPhone-u tanımaq üçün Apple-ın pulsuz proqramını Microsoft Store-dan quraşdırın və bir dəfə açın. Admin şifrəsi tələb olunmur.",
-                Ui.Button("Store-da aç", () => _ = Windows.System.Launcher.LaunchUriAsync(
-                    new Uri("ms-windows-store://search/?query=Apple%20Devices")), accent: true)));
+            _deviceCards.Children.Add(Ui.SettingsCard("\uE7BA", $"{AppleApp.Name} lazımdır",
+                $"iPhone-u tanımaq üçün Apple-ın pulsuz {AppleApp.Name} proqramını quraşdırın və bir dəfə açın. Microsoft Store versiyası admin şifrəsi istəmir.",
+                Ui.Button("Yüklə", GetAppleApp, accent: true)));
             return;
         }
         if (devices.Count == 0)
@@ -137,6 +136,19 @@ public sealed class WhatsAppTransferPage : UserControl
                 : $"iOS {info.SystemVersion} · " + (info.Apps.Count == 0 ? "WhatsApp quraşdırılmayıb" : string.Join(" · ", info.Apps.Select(a => a.Title)));
             _deviceCards.Children.Add(Ui.SettingsCard("\uE8EA", device.Info?.Name ?? "iPhone", summary, read));
         }
+    }
+
+    /// Apple Devices needs Windows 10 22H2; iTunes brings the same service to older versions.
+    private static (string Name, string StoreId) AppleApp => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045)
+        ? ("Apple Devices", "9NP83LWLPZ9K") : ("iTunes", "9PB2MZ1ZMB1S");
+
+    private static async void GetAppleApp()
+    {
+        var store = new Uri($"ms-windows-store://pdp/?ProductId={AppleApp.StoreId}");
+        var hasStore = await Windows.System.Launcher.QueryUriSupportAsync(store, Windows.System.LaunchQuerySupportType.Uri)
+            == Windows.System.LaunchQuerySupportStatus.Available;
+        // LTSC editions have no Store, but iTunes also comes as an ordinary installer.
+        await Windows.System.Launcher.LaunchUriAsync(hasStore ? store : new Uri("https://www.apple.com/itunes/"));
     }
 
     private async void Delete(SavedBackup backup)

@@ -22,7 +22,7 @@ A Windows desktop app that copies WhatsApp chats from an iPhone, or opens WhatsA
 
 - Windows 10 (1903) or later
 - x64 or ARM64
-- For iPhone transfer: the free [Apple Devices](https://apps.microsoft.com/search?query=Apple%20Devices) app from Microsoft Store
+- For iPhone transfer: the free [Apple Devices](https://apps.microsoft.com/detail/9NP83LWLPZ9K) app (Windows 10 22H2 or later), or [iTunes](https://apps.microsoft.com/detail/9PB2MZ1ZMB1S) on older versions
 
 ## Installation
 

@@ -99,6 +99,13 @@ public sealed class MainWindow : Window
         return (await picker.PickSingleFolderAsync())?.Path;
     }
 
+    public async Task<Windows.Storage.StorageFile?> PickFileAsync(string extension)
+    {
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads, FileTypeFilter = { extension } };
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        return await picker.PickSingleFileAsync();
+    }
+
     private async Task ShowAboutAsync()
     {
         var version = Environment.ProcessPath is { } path

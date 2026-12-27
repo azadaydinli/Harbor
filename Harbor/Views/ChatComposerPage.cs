@@ -2,8 +2,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
-using Windows.Storage.Pickers;
-using WinRT.Interop;
 
 namespace Harbor;
 
@@ -150,9 +148,7 @@ public sealed class ChatComposerPage : UserControl
 
     private async void ChooseZip()
     {
-        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads, FileTypeFilter = { ".zip" } };
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(_window));
-        if (await picker.PickSingleFileAsync() is { } zip) await ImportAsync(zip);
+        if (await _window.PickFileAsync(".zip") is { } zip) await ImportAsync(zip);
     }
 
     private async Task ImportAsync(StorageFile zip)

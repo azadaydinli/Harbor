@@ -74,6 +74,24 @@ jobs:
           path: screenshot.png
           if-no-files-found: ignore
 
+      # The "Birbaşa yüklə" button depends on this exact file staying on Apple's server.
+      - name: Check Apple's driver package
+        run: |
+          $source = Get-Content Harbor/Device/AppleSupport.cs -Raw
+          $folder = [regex]::Match($source, 'Url = "([^"]+)"').Groups[1].Value
+          $hash = [regex]::Match($source, 'Sha256 = "([^"]+)"').Groups[1].Value
+          $msi = "$env:RUNNER_TEMP\AppleMobileDeviceSupport64.msi"
+          Invoke-WebRequest "$folder$(Split-Path $msi -Leaf)" -OutFile $msi
+          if ((Get-FileHash $msi).Hash -ne $hash) { throw "Apple's package has changed" }
+          $signature = Get-AuthenticodeSignature $msi
+          "$($signature.Status) $($signature.SignerCertificate.Subject)"
+          $code = (Start-Process msiexec -ArgumentList "/i `"$msi`" /passive /norestart" -PassThru -Wait).ExitCode
+          if ($code -notin 0, 3010) { throw "Installer returned $code" }
+          Start-Sleep -Seconds 5
+          Get-Service *Apple* | Format-Table Status, Name | Out-String | Write-Host
+          pnputil /enum-drivers | Select-String -Context 2,4 'Apple' | Out-String | Write-Host
+          if (-not (Test-NetConnection 127.0.0.1 -Port 27015).TcpTestSucceeded) { throw "Apple's service is not listening" }
+
       - name: Install vpk
         run: dotnet tool install -g vpk
 

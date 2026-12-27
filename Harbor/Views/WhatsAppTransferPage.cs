@@ -120,9 +120,13 @@ public sealed class WhatsAppTransferPage : UserControl
         _deviceCards.Children.Clear();
         if (serviceMissing)
         {
-            _deviceCards.Children.Add(Ui.SettingsCard("\uE7BA", $"{AppleApp.Name} lazımdır",
-                $"iPhone-u tanımaq üçün Apple-ın pulsuz {AppleApp.Name} proqramını quraşdırın və bir dəfə açın. Microsoft Store versiyası admin şifrəsi istəmir.",
-                Ui.Button("Yüklə", GetAppleApp, accent: true)));
+            var store = Ui.Button("Microsoft Store (tövsiyə olunur)", GetAppleApp, accent: true);
+            var direct = AppleSupport.IsAvailable ? Ui.Button("Birbaşa yüklə", () => InstallAppleSupport()) : null;
+            foreach (var button in new[] { store, direct }) if (button is not null) button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _deviceCards.Children.Add(Ui.SettingsCard("\uE7BA", "Apple drayveri lazımdır",
+                $"Microsoft Store: {AppleApp.Name} proqramını quraşdırıb bir dəfə açın."
+                    + (direct is null ? "" : "\nBirbaşa: drayver Apple-ın serverindən yüklənir (38 MB), admin şifrəsi lazımdır."),
+                Ui.Stack(8, store, direct)));
             return;
         }
         if (devices.Count == 0)
@@ -149,6 +153,57 @@ public sealed class WhatsAppTransferPage : UserControl
             == Windows.System.LaunchQuerySupportStatus.Available;
         // LTSC editions have no Store, but iTunes also comes as an ordinary installer.
         await Windows.System.Launcher.LaunchUriAsync(hasStore ? store : new Uri("https://www.apple.com/itunes/"));
+    }
+
+    /// Downloads Apple's package, or takes a copy that the user brought, and runs it.
+    private async void InstallAppleSupport(string? file = null)
+    {
+        StopWatching();
+        var cancel = _export = new CancellationTokenSource();
+        var downloaded = "";
+        string title = "Quraşdırılmadı", message;
+        var offerFile = false;
+        try
+        {
+            if (file is null)
+            {
+                var bar = new ProgressBar { Width = 320, Maximum = 1 };
+                Show(Ui.Status("\uE896", "Apple drayveri yüklənir", "", bar, Ui.Button("Dayandır", cancel.Cancel)));
+                file = downloaded = await AppleSupport.DownloadAsync(new Progress<double>(value => bar.Value = value), cancel.Token);
+            }
+            Show(Ui.Status("\uE72E", "Apple drayveri quraşdırılır", "Windows admin şifrəsini soruşacaq.", new ProgressRing()));
+            var code = await AppleSupport.InstallAsync(file);
+            (title, message) = code switch
+            {
+                0 => ("Apple drayveri quraşdırıldı", "iPhone-un kabelini çıxarıb yenidən qoşun və telefonda \"Etibar et\" seçin."),
+                1641 or 3010 => ("Apple drayveri quraşdırıldı", "Kompüteri yenidən başladın, sonra iPhone-u qoşun."),
+                1602 => (title, "Quraşdırma dayandırıldı."),
+                1625 => (title, "Bu kompüterin siyasəti quraşdırmaya icazə vermir. İT şöbəsinə müraciət edin."),
+                _ => (title, $"Admin şifrəsi daxil edilməyib və ya Windows quraşdırmanı tamamlaya bilməyib (kod {code}).")
+            };
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { message = ""; }
+        catch (InvalidDataException)
+        {
+            message = $"Bu, Harbor-un tanıdığı {AppleSupport.FileName} faylı deyil və ya fayl zədələnib.";
+            offerFile = true;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException)
+        {
+            message = $"Fayl Apple-ın serverindən yüklənmədi. Başqa kompüterdə bu ünvandan yükləyib USB ilə gətirə bilərsiniz:\n\n{AppleSupport.Url}";
+            offerFile = true;
+        }
+        catch (Exception e) { message = e.Message; }
+        finally
+        {
+            _export = null;
+            if (downloaded.Length > 0) try { File.Delete(downloaded); } catch (IOException) { }
+        }
+        ShowSource();
+        if (message.Length == 0) return;
+        if (!offerFile) await _window.ShowAsync(title, message);
+        else if (await _window.ShowAsync(title, message, "Fayl seç…") && await _window.PickFileAsync(".msi") is { } picked)
+            InstallAppleSupport(picked.Path);
     }
 
     private async void Delete(SavedBackup backup)
